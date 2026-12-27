@@ -16,8 +16,40 @@ docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.y
 
 ## 校内测试部署
 
-1. 准备独立 PostgreSQL 评价库、已建且启用 TLS 的 MinIO 桶、学校身份网关以及测试项目和授权。用 [配置示例](campus.env.example) 创建本地 `apps/evaluation/.env.campus`。
-2. 在 `apps/evaluation/secrets/` 生成 `database_url`、`issuer_public.pem`、`object_user`、`object_password`，并核对容器 UID 10001 能读取挂载的文件。数据库连接串使用 `postgresql+psycopg://`。
+使用正式模式前，先完成下列依赖准备。新机器只需独立查看演示流程时，可直接使用上面的完整 Compose，由它启动 PostgreSQL 和 MinIO。本机验证统一登录可使用 [模拟网关](GATEWAY.md)。
+
+### 准备 PostgreSQL
+
+1. 在目标环境提供 PostgreSQL 16 或已验证的兼容版本，设置固定服务地址并允许评价容器访问。若服务同样通过 Docker 运行，将两者加入同一私有网络并使用服务 DNS 名称。若数据库由宿主机或其他服务器提供，使用容器可解析、可连接的地址。
+2. 用数据库管理员在 `psql` 中为模块创建独立账号和数据库。通过交互式提示输入随机密码。
+
+```sql
+CREATE ROLE evaluation_app LOGIN;
+\password evaluation_app
+CREATE DATABASE evaluation OWNER evaluation_app;
+```
+
+3. 从评价容器所在网络使用模块账号测试连接并确认该账号能在评价库中执行迁移。用 `postgresql+psycopg://evaluation_app:<密码>@<数据库主机>:5432/evaluation` 作为模块连接串。密码含 URI 保留字符时先对密码部分进行百分号编码。按环境要求配置数据库 TLS 及其证书信任。
+
+### 准备 MinIO
+
+1. 准备容器可访问的 MinIO S3 API 地址和可验证的 TLS 证书。证书应覆盖端点主机名。在 `EV_MINIO_ENDPOINT` 中填写 `主机名:端口`。
+2. 使用已配置的 MinIO 运维别名预建私有桶，例如 `mc mb campus/evaluation-originals`。将实际桶名写入 `EV_MINIO_BUCKET`。模块在校内启动时检查桶是否存在。
+3. 创建仅供模块使用的访问凭据。策略限于该桶，允许检查桶及位置（`s3:ListBucket`、`s3:GetBucketLocation`），并允许对桶内原件读、写、删除及中止分片上传（`s3:GetObject`、`s3:PutObject`、`s3:DeleteObject`、`s3:AbortMultipartUpload`）。用模块凭据对测试对象执行一次上传、下载及删除。
+4. 若 MinIO 使用内部 CA，通过额外 Compose 配置将 CA PEM 只读挂载至容器，并将 `EV_MINIO_CA_FILE` 指向容器内的挂载路径。任一依赖运行在其他容器时，将下面的 Compose 服务接入依赖所在的私有网络。
+
+### 配置文件并启动
+
+1. 用 [配置示例](campus.env.example) 创建本地 `apps/evaluation/.env.campus`，填入 MinIO 地址、桶、网关签发方和受众。
+2. 在 `apps/evaluation/secrets/` 放置下列文件。每个凭据文件仅写入对应值，密钥文件保留完整 PEM。限制宿主机访问权限，并核对容器用户 UID 10001 可以读取。在 Linux 的文件式 Compose secrets 绑定挂载中，按宿主机文件权限或 ACL 配置读取授权。密钥与凭据保存在部署主机。
+
+| 文件 | 内容 |
+| --- | --- |
+| `database_url` | PostgreSQL 连接串 |
+| `issuer_public.pem` | 学校网关签发方的 RSA 验签公钥 |
+| `object_user` | 评价模块专用 MinIO access key |
+| `object_password` | 评价模块专用 MinIO secret key |
+
 3. 若需要来源任务、名单与回传预检，在 `.env.campus` 设置 `EV_PLATFORM_SNAPSHOT`，指向已生成的一致 SQLite 快照。配置 `apps/evaluation/secrets/student-map.json`，并在下面每条 Compose 命令中添加 `-f apps/evaluation/compose.roster.yaml`。
 
 ```bash
@@ -26,8 +58,16 @@ docker compose --env-file apps/evaluation/.env.campus -f apps/evaluation/compose
 docker compose --env-file apps/evaluation/.env.campus -f apps/evaluation/compose.campus.yaml ps
 ```
 
-校内模式绑定服务器 `127.0.0.1:8918`。网关在受控站点上保留并转发 `/evaluation/` 和 `/api/evaluation/`，验证用户登录后注入受信任的 Bearer 身份。校内项目和授权由平台侧准备。先在测试账号中核对管理员「统计与审计 → 核对试用条件」，再逐项记录 [校内验收用例](../../docs/ai-edu-03/output/release/campus-acceptance.csv)。
+校内模式绑定服务器 `127.0.0.1:8918`。模块启动后，在服务器上确认 `curl -fsS http://127.0.0.1:8918/api/evaluation/ready` 返回 `{"ready":true}`。按 [网关约定](GATEWAY.md) 配置转发和请求头注入。校内项目和授权由平台侧准备。先在测试账号中核对管理员「统计与审计 → 核对试用条件」，再逐项记录 [校内验收用例](../../docs/ai-edu-03/output/release/campus-acceptance.csv)。
 
-真实成绩回传由平台侧的 `python -m apps.evaluation.platform_sync` 独立执行。工具先预检，经对接方确认批次后再提交。接收端需要有主平台 SQLite 的信号去重索引、可核对的学生映射和平台项目成员关系。
+### 校内备份恢复演练
+
+1. 在经协调的演练窗口暂停评价写入。备份同一时间点的评价库和附件桶。库使用 `pg_dump --format=custom --file=evaluation.dump`，通过平台提供的 libpq 连接配置选择源库；附件使用 `mc mirror <源别名>/<源桶> <新建备份目录>`。记录备份时刻、对象清单和校验值。
+2. 在隔离环境创建不同库名的空数据库以及独立的恢复桶。使用 `pg_restore --exit-on-error --no-owner --no-privileges --dbname=<恢复库> evaluation.dump` 将数据恢复至空库，连接配置指向恢复制定实例。用有权限的运维账号执行 `mc mirror <备份目录> <恢复端别名>/<恢复桶>` 保留对象键。
+3. 用独立部署配置指向恢复库和恢复桶，确认服务就绪。核对版本标识、个人成绩、已有回执和原件内容，记录条数、样本校验值及实际用时。
+
+[PostgreSQL 备份说明](https://www.postgresql.org/docs/16/app-pgdump.html) · [PostgreSQL 恢复说明](https://www.postgresql.org/docs/16/app-pgrestore.html) · [MinIO 客户端命令](https://docs.min.io/aistor/reference/cli/command-quick-reference/)
+
+真实成绩回传由平台侧的 `python -m apps.evaluation.platform_sync` 独立执行。按 [成绩回传联调清单](CAMPUS-TRANSFER.md) 核对迁移、学生映射、项目成员和批次回执。
 
 [本机验证记录](../../docs/ai-edu-03/output/release/rc2/local-verification.txt) · [正式 API](../../docs/ai-edu-03/output/release/rc2/campus.openapi.json) · [演示 API](../../docs/ai-edu-03/output/release/rc2/demo.openapi.json)
