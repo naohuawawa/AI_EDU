@@ -271,6 +271,8 @@ class PlatformSync(ReleaseFixture):
         self.assertEqual(replay["replay"],1)
         self.assertEqual(self.command(replay["fingerprint"])["sent"],1)
         self.assertEqual(self.sink.query("SELECT student_id FROM project_signal"),[{"student_id":1}])
+        self.assertEqual(self.queue()[0]["status"],"delivered")
+        self.assertEqual(run(self.admin)["batch"],0)
 
     def test_source_isolation(self):
         with self.engine.begin() as db:

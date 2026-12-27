@@ -562,8 +562,12 @@ class Workflow(unittest.TestCase):
         _, version = self.attachment()
         self.call("mentor",version+"/pages",dict(position=0,page=1,masks=[[0,0,25,20]],confirmed=True))
         accepted = self.accepted(self.path).split("/")[-1]
-        self.call("mentor","/results/"+accepted+"/allocations",self.allocation())
+        result = "/results/"+accepted
+        self.call("mentor",result+"/allocations",self.allocation())
         self.assertEqual(self.call("admin","/signals/demo-dispatch",{})["sent"],1)
+        personal_result = self.call("student",result+"/mine")
+        receipts = self.call("admin","/signals")
+        self.assertEqual(receipts[0]["status"],"delivered")
         snap = backup.backup(self.directory,root)
         with patch.dict(os.environ,EV_DEMO_DATABASE_URL=""):
             report = backup.drill(snap)
@@ -583,8 +587,10 @@ class Workflow(unittest.TestCase):
                 expected = self.http("mentor",path)
                 self.assertEqual(expected.status_code,200)
                 self.assertEqual(client.get(BASE+path,headers=headers("mentor")).content,expected.content)
-            self.assertEqual(client.get(BASE+"/signals",headers=headers("admin")).json()["data"][0]["status"],
-                             "delivered")
+            personal = client.get(BASE+result+"/mine",headers=headers("student"))
+            self.assertEqual(personal.status_code,200)
+            self.assertEqual(personal.json()["data"],personal_result)
+            self.assertEqual(client.get(BASE+"/signals",headers=headers("admin")).json()["data"],receipts)
             replay = client.post(BASE+"/signals/demo-dispatch",json={},headers=headers("admin"))
             self.assertEqual(replay.json()["data"]["sent"],0)
         self.assertEqual(backup.verify(snap),report)
@@ -668,6 +674,9 @@ class Workflow(unittest.TestCase):
         self.call(user,"/reviews/"+job["id"]+"/reports",dict(kind="page",confirmed=True))
         self.assertFalse(self.call(jobs[1][0],"/reviews/mine"))
         self.assertEqual(self.http(user,url).status_code,409)
+        stale_reviewer, stale_job = jobs[1]
+        self.call(stale_reviewer, "/reviews/"+stale_job["id"]+"/scores",
+                  [dict(mark=3, reason="旧轮")]*5, 409)
         self.submit("student",path,1)
         history=self.call("mentor",path+"/versions?role=mentor")
         self.assertEqual(history[1]["decision"]["decision"],"privacy")
