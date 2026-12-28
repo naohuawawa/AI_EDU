@@ -144,7 +144,10 @@ def main():
     parser.add_argument("--rounds", type=int, choices=range(1, 21), default=5)
     parser.add_argument("--output", type=Path, required=True, help="新的结果目录，禁止覆盖历史记录")
     parser.add_argument("--profile-first-wave", action="store_true", help="记录首轮任务列表各请求的服务端分段时延")
+    parser.add_argument("--prewarm-review-pool", action="store_true", help="API 就绪前先预热 PostgreSQL 评审连接池")
     args = parser.parse_args()
+    if args.prewarm_review_pool and args.backend != "postgresql":
+        parser.error("--prewarm-review-pool requires PostgreSQL")
     args.output.mkdir(parents=True, exist_ok=False)
     samples = []
     first_wave = [] if args.profile_first_wave else None
@@ -156,7 +159,8 @@ def main():
                 dbv = db_version(engine)
                 pages = fixture(engine, args.rounds)
                 tokens = identities(tmp, USERS)
-                with server(tmp, url, profile=args.profile_first_wave) as base:
+                with server(tmp, url, profile=args.profile_first_wave,
+                            prewarm=args.prewarm_review_pool) as (base, startup_ms):
                     at = datetime.now().astimezone().isoformat(timespec="seconds")
                     start = time.perf_counter()
                     asyncio.run(load(base, tokens, pages, args.rounds, samples, first_wave))
@@ -175,6 +179,7 @@ def main():
     summary = dict(start=at, duration_s=round(elapsed, 3), os=platform.platform(),
         cpu_threads=os.cpu_count(), python=sys.version.split()[0], packages=versions,
         backend=args.backend, db_version=dbv, users=len(USERS), projects=GROUPS, rounds=args.rounds,
+        startup_ms=startup_ms, prewarm_review_pool=args.prewarm_review_pool,
         versions=len(pages), page_bytes=[min(map(len, pages.values())), max(map(len, pages.values()))],
         limit_ms=LIMIT, csv_sha256=hashlib.sha256(raw.read_bytes()).hexdigest(), **details)
     (args.output/"summary.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")

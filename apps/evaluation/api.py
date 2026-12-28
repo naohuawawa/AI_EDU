@@ -3,7 +3,7 @@ import logging
 import os
 from datetime import datetime, timezone
 from decimal import Decimal
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -142,6 +142,15 @@ def envelope(data):
     return {"data": data, "confidence": None, "evidence_count": len(data) if isinstance(data, list) else 0}
 
 
+def prewarm_review_pool(engine):
+    """在服务就绪前建立连接并编译任务投影。空主体不会被正式验签接受。"""
+    with ExitStack() as stack:
+        first = stack.enter_context(engine.connect())
+        Store(first, "").assigned()
+        for _ in range(engine.pool.size() - 1):
+            stack.enter_context(engine.connect())
+
+
 def create_app(demo_mode=False, *, data_dir: Path | None = None):
     auth = Identity(demo_mode)
     folder = data_dir or HERE / "var" / ("demo-v06" if demo_mode else "platform")
@@ -153,6 +162,9 @@ def create_app(demo_mode=False, *, data_dir: Path | None = None):
     async def lifespan(app):
         engine = initialize(url)
         try:
+            if (not demo_mode and engine.dialect.name == "postgresql"
+                    and os.getenv("EV_PREWARM_REVIEW_POOL", "0") == "1"):
+                prewarm_review_pool(engine)
             app.state.engine = engine
             # SQLite 只有一个写入者。等待评分写入时不占用数据库连接和工作线程。
             app.state.score_limit = CapacityLimiter(1) if engine.dialect.name == "sqlite" else None

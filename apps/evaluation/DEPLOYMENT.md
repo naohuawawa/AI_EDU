@@ -6,6 +6,8 @@
 
 适合先查看学生交付、匿名双评、导师验收、个人成绩和模拟回传。容器使用独立的 PostgreSQL、MinIO 和虚构账号。将两个不同的随机密码配置为环境变量 `EV_DB_PASSWORD` 和 `EV_OBJECT_PASSWORD`，或写入服务器本地的 `apps/evaluation/.env.demo`。数据库密码使用适合直接放入连接串的值，如随机生成的长字母数字串。
 
+独立演示的 MinIO 镜像从固定上游源码版本构建。首次构建需要访问 Go 模块代理、校验服务和镜像仓库。校内模式继续使用部署方提供的 MinIO。 [MinIO 上游版本](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
+
 ```bash
 docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml config --quiet
 docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml up -d --build
@@ -59,6 +61,8 @@ docker compose --env-file apps/evaluation/.env.campus -f apps/evaluation/compose
 ```
 
 校内模式绑定服务器 `127.0.0.1:8918`。模块启动后，在服务器上确认 `curl -fsS http://127.0.0.1:8918/api/evaluation/ready` 返回 `{"ready":true}`。按 [网关约定](GATEWAY.md) 配置转发和请求头注入。校内项目和授权由平台侧准备。先在测试账号中核对管理员「统计与审计 → 核对试用条件」，再逐项记录 [校内验收用例](../../docs/ai-edu-03/output/release/campus-acceptance.csv)。
+
+可在校内测试配置中设置 `EV_PREWARM_REVIEW_POOL=1`，在就绪前建立 15 条 PostgreSQL 连接并执行一次评审任务查询。启用前核对每个应用实例的连接预算，并分别记录应用启动、首轮并发和稳定轮次的耗时。默认值为 `0`。
 
 ### 校内备份恢复演练
 

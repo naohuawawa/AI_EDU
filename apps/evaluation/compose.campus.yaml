@@ -23,6 +23,7 @@ services:
       EV_MINIO_ENDPOINT: ${EV_MINIO_ENDPOINT:?set EV_MINIO_ENDPOINT}
       EV_MINIO_BUCKET: ${EV_MINIO_BUCKET:?set EV_MINIO_BUCKET}
       EV_MINIO_TLS: "1"
+      EV_PREWARM_REVIEW_POOL: ${EV_PREWARM_REVIEW_POOL:-0}
       EV_MINIO_USER_FILE: /run/secrets/object_user
       EV_MINIO_PASSWORD_FILE: /run/secrets/object_password
     secrets: [database_url, issuer_public, object_user, object_password]

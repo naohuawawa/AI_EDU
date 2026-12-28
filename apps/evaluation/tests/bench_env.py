@@ -62,7 +62,7 @@ def identities(tmp, reviewers):
         private, algorithm="RS256")} for user in reviewers}
 
 
-def serve(tmp, url, ready, done, profile):
+def serve(tmp, url, ready, done, profile, prewarm):
     import uvicorn
     from sqlalchemy.engine import Engine
     from apps.evaluation.api import create_app
@@ -70,14 +70,17 @@ def serve(tmp, url, ready, done, profile):
     from packages.evaluation.repository import Store
 
     os.environ.update(EV_DATABASE_URL=url, EV_PUBLIC_KEY_FILE=str(tmp / "public.pem"),
-                      EV_ISSUER=ISSUER, EV_AUDIENCE=AUDIENCE, EV_MINIO_ENDPOINT="")
+                      EV_ISSUER=ISSUER, EV_AUDIENCE=AUDIENCE, EV_MINIO_ENDPOINT="",
+                      EV_PREWARM_REVIEW_POOL="1" if prewarm else "0")
     class LocalServer(uvicorn.Server):
         async def startup(self, sockets=None):
+            start = time.perf_counter()
             await super().startup(sockets)
             if self.started:
                 if profile:
                     observe_database(app.state.engine)
-                ready.send(self.servers[0].sockets[0].getsockname()[1])
+                port = self.servers[0].sockets[0].getsockname()[1]
+                ready.send((port, round((time.perf_counter()-start)*1000, 2)))
 
         async def on_tick(self, counter):
             return done.is_set() or await super().on_tick(counter)
@@ -94,17 +97,18 @@ def serve(tmp, url, ready, done, profile):
 
 
 @contextmanager
-def server(tmp, url, profile=False):
+def server(tmp, url, profile=False, prewarm=False):
     context = get_context("spawn")
     ready, send = context.Pipe(duplex=False)
     done = context.Event()
-    child = context.Process(target=serve, args=(tmp, url, send, done, profile))
+    child = context.Process(target=serve, args=(tmp, url, send, done, profile, prewarm))
     child.start()
     send.close()
     try:
         if not ready.poll(45):
             raise TimeoutError("API 启动超时")
-        yield f"http://{LOCAL}:{ready.recv()}/api/evaluation/reviews"
+        port, startup_ms = ready.recv()
+        yield f"http://{LOCAL}:{port}/api/evaluation/reviews", startup_ms
     finally:
         ready.close()
         done.set()
