@@ -1,0 +1,53 @@
+AI_EDU-03 本机联调脱敏日志
+执行日期 2026-12-28（UTC+8）
+用例实现 c253ef753cb5d6a36604933353bc9ee143dd70de
+保留测试名称、退出汇总和本机模拟 HTTP 操作，移除路径、地址和对象标识。
+
+[01-gateway.log]
+原始文件 SHA-256 03b66827c5926599cd1874584f0e08c2f0485d0185a8e76306a55d17ab1df6a4
+PASSED apps/evaluation/tests/test_local_gateway.py::LocalGateway::test_anonymous_and_unassigned_identities
+PASSED apps/evaluation/tests/test_local_gateway.py::LocalGateway::test_formal_login_resolves_four_project_roles
+PASSED apps/evaluation/tests/test_release.py::Release::test_release_authentication
+3 passed, 4 deselected, 1 warning, 4 subtests passed in 2.51s
+
+[02-s3.log]
+原始文件 SHA-256 71ca78722f6e95db845bcbf11dc6bda46891107655ac93170af4af4f00db338c
+Moto S3 PUT /isolated-evaluation 200
+Moto S3 GET /isolated-evaluation 200
+Moto S3 HEAD /isolated-evaluation 200
+Moto S3 HEAD /isolated-evaluation 200
+Moto S3 PUT /isolated-evaluation/<object-id> 200
+Moto S3 DELETE /isolated-evaluation/<object-id> 204
+Moto S3 GET /isolated-evaluation 200
+Moto S3 PUT /isolated-evaluation/<object-id> 200
+Moto S3 GET /isolated-evaluation 200
+Moto S3 GET /isolated-evaluation/<object-id> 200
+Moto S3 GET /isolated-evaluation/<object-id> 200
+PostgreSQL 16.16
+PASS: RS256, Moto S3 rollback, object permissions, masking, independent reviews, acceptance
+
+[03-transfer.log]
+原始文件 SHA-256 4eec74eb403e892ea0ef6cf7bfa6d6c6ba1d36c6f0b25ce8d5d72781e1aa9b53
+PASSED apps/evaluation/tests/test_platform_sync.py::PlatformSync::test_mapping_and_membership_rechecked
+PASSED apps/evaluation/tests/test_platform_sync.py::PlatformSync::test_postgres_source_and_secret_file
+PASSED apps/evaluation/tests/test_platform_sync.py::PlatformSync::test_preflight_is_read_only_and_scoped
+PASSED apps/evaluation/tests/test_platform_sync.py::PlatformSync::test_reconciliation_after_lost_ack
+PASSED apps/evaluation/tests/test_platform_sync.py::PlatformSync::test_signed_transfer_and_project_scope
+5 passed, 4 deselected, 1 warning in 22.02s
+
+[04-end-to-end.log]
+原始文件 SHA-256 805e240e654d82d09f43e0f17f637ca0d2b2c3c18a74cd1287b8abe2c419935d
+Moto S3 PUT /isolated-evaluation 200
+Moto S3 GET /isolated-evaluation 200
+Moto S3 HEAD /isolated-evaluation 200
+Moto S3 HEAD /isolated-evaluation 200
+Moto S3 PUT /isolated-evaluation/<object-id> 200
+Moto S3 DELETE /isolated-evaluation/<object-id> 204
+Moto S3 GET /isolated-evaluation 200
+Moto S3 PUT /isolated-evaluation/<object-id> 200
+Moto S3 GET /isolated-evaluation 200
+Moto S3 GET /isolated-evaluation/<object-id> 200
+Moto S3 GET /isolated-evaluation/<object-id> 200
+PostgreSQL 16.16
+PASS: RS256, Moto S3 rollback, object permissions, masking, independent reviews, acceptance
+PASS: read-only preflight; one doc_delivery row; retry repaired receipt without a duplicate

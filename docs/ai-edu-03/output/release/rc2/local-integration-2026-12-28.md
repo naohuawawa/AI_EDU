@@ -20,4 +20,4 @@ python -m apps.evaluation.tests.smoke_storage --moto-python <Moto环境Python> -
 python -m pytest -q apps/evaluation/tests/test_platform_sync.py -k "signed_transfer or postgres_source or mapping_and_membership or preflight_is_read_only or reconciliation_after_lost_ack"
 ```
 
-原始输出保存在本机 `apps/evaluation/var/local-integration-20261228/`。其中 `04-end-to-end.log` 是同一交付贯通至信号与回执的记录。
+仓库附有 [脱敏关键日志](local-integration-2026-12-28-log.txt)。原始输出保存在本机 `apps/evaluation/var/local-integration-20261228/`，其中 `04-end-to-end.log` 记录同一交付贯通至信号与回执。

@@ -63,7 +63,7 @@ docker compose --env-file apps/evaluation/.env.campus -f apps/evaluation/compose
 ### 校内备份恢复演练
 
 1. 在经协调的演练窗口暂停评价写入。备份同一时间点的评价库和附件桶。库使用 `pg_dump --format=custom --file=evaluation.dump`，通过平台提供的 libpq 连接配置选择源库；附件使用 `mc mirror <源别名>/<源桶> <新建备份目录>`。记录备份时刻、对象清单和校验值。
-2. 在隔离环境创建不同库名的空数据库以及独立的恢复桶。使用 `pg_restore --exit-on-error --no-owner --no-privileges --dbname=<恢复库> evaluation.dump` 将数据恢复至空库，连接配置指向恢复制定实例。用有权限的运维账号执行 `mc mirror <备份目录> <恢复端别名>/<恢复桶>` 保留对象键。
+2. 在隔离环境创建不同库名的空数据库以及独立的恢复桶。使用 `pg_restore --exit-on-error --no-owner --no-privileges --dbname=<恢复库> evaluation.dump` 将数据恢复至空库，连接配置指向恢复指定实例。用有权限的运维账号执行 `mc mirror <备份目录> <恢复端别名>/<恢复桶>` 保留对象键。
 3. 用独立部署配置指向恢复库和恢复桶，确认服务就绪。核对版本标识、个人成绩、已有回执和原件内容，记录条数、样本校验值及实际用时。
 
 [PostgreSQL 备份说明](https://www.postgresql.org/docs/16/app-pgdump.html) · [PostgreSQL 恢复说明](https://www.postgresql.org/docs/16/app-pgrestore.html) · [MinIO 客户端命令](https://docs.min.io/aistor/reference/cli/command-quick-reference/)
