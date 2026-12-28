@@ -5,7 +5,7 @@ on:
     branches: [feature/ai-edu-03-project-evaluation]
     paths:
       - .github/workflows/evaluation-compose-smoke.yml
-      - apps/evaluation/Dockerfile
+      - apps/evaluation/Dockerfile*
       - apps/evaluation/compose*.yaml
       - apps/evaluation/tests/compose_smoke.sh
 permissions:
