@@ -16,6 +16,8 @@ docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.y
 
 如果通过环境变量提供密码，省略命令中的 `--env-file apps/evaluation/.env.demo`。在服务器上访问 [演示工作台](http://127.0.0.1:8916/evaluation/) 和 [就绪检查](http://127.0.0.1:8916/api/evaluation/ready)。远程查看可使用经授权的 SSH 本地端口转发，将本机 8916 转发至服务器的 `127.0.0.1:8916`。演示账号可切换，请保留回环端口绑定。
 
+具备 Docker Compose 和 OpenSSL 的 Linux 测试机，可运行 `bash apps/evaluation/tests/compose_smoke.sh`，复现完整启动和自签证书校验。[容器与 TLS 实测记录](../../docs/ai-edu-03/output/release/rc2/compose-validation-2026-12-28.md)
+
 ## 校内测试部署
 
 使用正式模式前，先完成下列依赖准备。新机器只需独立查看演示流程时，可直接使用上面的完整 Compose，由它启动 PostgreSQL 和 MinIO。本机验证统一登录可使用 [模拟网关](GATEWAY.md)。
