@@ -35,6 +35,8 @@ Python 模块回归 51 项测试通过，含 102 个通过的子测试。前端 
 
 两次原始记录均通过 `verify_benchmark` 的请求唯一性、摘要校验和分位数复算。CSV 保存在本机 `apps/evaluation/var/teacher-acceptance-pg-20261228*/`。保留首轮样本，校内验收同时记录首轮与汇总结果。
 
+后续分段计时、两组预热对照与历史原始输出见 [CA-11 首轮延迟复测](cold-start-2026-12-28.md)。
+
 - 首次 CSV SHA-256 `d45b98562877ff43f3463e3cd25996262b9ee61e08f947fa33708614c245860e`
 - 复测 CSV SHA-256 `80417f3db3e9616fcbd4fd2b1a98b4b7c37e566a3cb055d90f8feeba590e418c`
 
