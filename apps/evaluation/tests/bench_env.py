@@ -4,14 +4,17 @@ import secrets
 import socket
 import subprocess
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from multiprocessing import get_context
 from pathlib import Path
+from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from sqlalchemy import text
+
+from .bench_timing import measured, observe_database, profile_first_wave
 
 LOCAL = "127.0.0.1"
 ISSUER = "isolated-benchmark"
@@ -59,33 +62,43 @@ def identities(tmp, reviewers):
         private, algorithm="RS256")} for user in reviewers}
 
 
-def serve(tmp, url, ready, done):
+def serve(tmp, url, ready, done, profile):
     import uvicorn
+    from sqlalchemy.engine import Engine
     from apps.evaluation.api import create_app
+    from apps.evaluation.identity import Identity
+    from packages.evaluation.repository import Store
 
     os.environ.update(EV_DATABASE_URL=url, EV_PUBLIC_KEY_FILE=str(tmp / "public.pem"),
                       EV_ISSUER=ISSUER, EV_AUDIENCE=AUDIENCE, EV_MINIO_ENDPOINT="")
-    app = create_app(demo_mode=False, data_dir=tmp / "store")
-
     class LocalServer(uvicorn.Server):
         async def startup(self, sockets=None):
             await super().startup(sockets)
             if self.started:
+                if profile:
+                    observe_database(app.state.engine)
                 ready.send(self.servers[0].sockets[0].getsockname()[1])
 
         async def on_tick(self, counter):
             return done.is_set() or await super().on_tick(counter)
 
-    LocalServer(uvicorn.Config(app, host=LOCAL, port=0, access_log=False,
-                               proxy_headers=False, log_level="warning")).run()
+    with ExitStack() as patches:
+        if profile:
+            patches.enter_context(patch.object(Identity, "subject", measured("auth")(Identity.subject)))
+            patches.enter_context(patch.object(Engine, "connect", measured("acquire")(Engine.connect)))
+            patches.enter_context(patch.object(Store, "assigned", measured("repository")(Store.assigned)))
+        app = create_app(demo_mode=False, data_dir=tmp / "store")
+        target = profile_first_wave(app) if profile else app
+        LocalServer(uvicorn.Config(target, host=LOCAL, port=0, access_log=False,
+                                   proxy_headers=False, log_level="warning")).run()
 
 
 @contextmanager
-def server(tmp, url):
+def server(tmp, url, profile=False):
     context = get_context("spawn")
     ready, send = context.Pipe(duplex=False)
     done = context.Event()
-    child = context.Process(target=serve, args=(tmp, url, send, done))
+    child = context.Process(target=serve, args=(tmp, url, send, done, profile))
     child.start()
     send.close()
     try:

@@ -20,6 +20,7 @@ from apps.evaluation.database import initialize
 from .bench_data import (GROUPS, RUBRIC_SNAPSHOT, USERS, check_database, entries, fixture,
                          label, mark)
 from .bench_env import PG_BIN, database, db_version, identities, server
+from .bench_timing import RESULT_HEADER, START_HEADER
 
 TARGETS = ("tasks", "page", "score")
 LIMIT = 500
@@ -48,7 +49,7 @@ def get_task(data, summary):
     return found[0]
 
 
-async def load(base, tokens, pages, rounds, samples):
+async def load(base, tokens, pages, rounds, samples, first_wave=None):
     connector = aiohttp.TCPConnector(limit=len(USERS))
     async with aiohttp.ClientSession(connector=connector, trust_env=False,
                                      timeout=aiohttp.ClientTimeout(total=30)) as client:
@@ -63,12 +64,19 @@ async def load(base, tokens, pages, rounds, samples):
             status, body, result, error = 0, b"", None, ""
             await signal.wait()
             start = time.perf_counter()
+            headers = tokens[user]
+            profiling = first_wave is not None and turn == 1 and route == "tasks"
+            if profiling:
+                headers = {**headers, START_HEADER: str(time.perf_counter_ns())}
             try:
                 async with client.request("POST" if kwargs else "GET", base+path, **kwargs,
-                                          headers=tokens[user], allow_redirects=False) as response:
+                                          headers=headers, allow_redirects=False) as response:
                     status = response.status
                     body = await response.read()
                     elapsed = time.perf_counter() - start
+                    if profiling and RESULT_HEADER in response.headers:
+                        data = json.loads(response.headers[RESULT_HEADER])
+                        first_wave.append(dict(seq=number, elapsed_ms=round(elapsed*1000, 4), **data))
                     if status != 200 or response.headers.get("Cache-Control") != "no-store":
                         error = "http_or_cache"
                     elif route == "page":
@@ -135,9 +143,11 @@ def main():
     parser.add_argument("--pg-bin", type=Path, default=PG_BIN, help="包含 initdb 和 pg_ctl 的目录")
     parser.add_argument("--rounds", type=int, choices=range(1, 21), default=5)
     parser.add_argument("--output", type=Path, required=True, help="新的结果目录，禁止覆盖历史记录")
+    parser.add_argument("--profile-first-wave", action="store_true", help="记录首轮任务列表各请求的服务端分段时延")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=False)
     samples = []
+    first_wave = [] if args.profile_first_wave else None
     with TemporaryDirectory(prefix="eval-bench-") as folder:
         tmp = Path(folder)
         with database(tmp, args.backend, args.pg_bin) as url:
@@ -146,10 +156,10 @@ def main():
                 dbv = db_version(engine)
                 pages = fixture(engine, args.rounds)
                 tokens = identities(tmp, USERS)
-                with server(tmp, url) as base:
+                with server(tmp, url, profile=args.profile_first_wave) as base:
                     at = datetime.now().astimezone().isoformat(timespec="seconds")
                     start = time.perf_counter()
-                    asyncio.run(load(base, tokens, pages, args.rounds, samples))
+                    asyncio.run(load(base, tokens, pages, args.rounds, samples, first_wave))
                     elapsed = time.perf_counter() - start
                 check = check_database(engine, args.rounds)
             finally:
@@ -168,8 +178,16 @@ def main():
         versions=len(pages), page_bytes=[min(map(len, pages.values())), max(map(len, pages.values()))],
         limit_ms=LIMIT, csv_sha256=hashlib.sha256(raw.read_bytes()).hexdigest(), **details)
     (args.output/"summary.json").write_text(json.dumps(summary, indent=2)+"\n", encoding="utf-8")
+    if first_wave is not None:
+        if len(first_wave) != len(USERS):
+            print("incomplete first-wave profile", len(first_wave))
+        if first_wave:
+            with (args.output/"first-wave.csv").open("w", encoding="utf-8", newline="") as f:
+                out = csv.DictWriter(f, fieldnames=list(first_wave[0]), lineterminator="\n")
+                out.writeheader()
+                out.writerows(sorted(first_wave, key=lambda row: row["seq"]))
     print("results:", details["main"], check, "passed:", details["passed"])
-    return 0 if details["passed"] else 1
+    return 0 if details["passed"] and (first_wave is None or len(first_wave) == len(USERS)) else 1
 
 
 if __name__ == "__main__":
