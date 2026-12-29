@@ -18,6 +18,25 @@ docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.y
 
 具备 Docker Compose 和 OpenSSL 的 Linux 测试机，可运行 `bash apps/evaluation/tests/compose_smoke.sh`，复现完整启动和自签证书校验。[容器与 TLS 实测记录](../../docs/ai-edu-03/output/release/rc2/compose-validation-2026-12-28.md)
 
+### 离线演示镜像
+
+在答辩或无外网部署前，在可联网且与目标主机架构一致的 Docker 主机上，使用交付版本的同一份 Compose 文件提前拉取 PostgreSQL 镜像并构建评价模块、MinIO 镜像。以下命令使用 Compose 文件默认项目名 `aiedu-evaluation-demo`，源端和目标端保持一致。
+
+```bash
+docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml pull postgres
+docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml build evaluation objects
+docker image save -o evaluation-demo-images.tar postgres:16-alpine aiedu-evaluation-demo-evaluation aiedu-evaluation-demo-objects
+```
+
+将镜像包和同版本仓库交付到离线主机，在目标主机本地配置演示密码。导入镜像后禁止重新构建和联网拉取，确认三个服务启动后检查评价模块是否就绪。
+
+```bash
+docker image load -i evaluation-demo-images.tar
+docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml up -d --no-build --pull never
+docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml ps
+curl -fsS http://127.0.0.1:8916/api/evaluation/ready
+```
+
 ## 校内测试部署
 
 使用正式模式前，先完成下列依赖准备。新机器只需独立查看演示流程时，可直接使用上面的完整 Compose，由它启动 PostgreSQL 和 MinIO。本机验证统一登录可使用 [模拟网关](GATEWAY.md)。
@@ -64,7 +83,7 @@ docker compose --env-file apps/evaluation/.env.campus -f apps/evaluation/compose
 
 校内模式绑定服务器 `127.0.0.1:8918`。模块启动后，在服务器上确认 `curl -fsS http://127.0.0.1:8918/api/evaluation/ready` 返回 `{"ready":true}`。按 [网关约定](GATEWAY.md) 配置转发和请求头注入。校内项目和授权由平台侧准备。先在测试账号中核对管理员「统计与审计 → 核对试用条件」，再逐项记录 [校内验收用例](../../docs/ai-edu-03/output/release/campus-acceptance.csv)。
 
-可在校内测试配置中设置 `EV_PREWARM_REVIEW_POOL=1`，在就绪前建立 15 条 PostgreSQL 连接并执行一次评审任务查询。启用前核对每个应用实例的连接预算，并分别记录应用启动、首轮并发和稳定轮次的耗时。默认值为 `0`。
+默认 `EV_PREWARM_REVIEW_POOL=0`。校内测试配置启用该项后，每个运行评价模块的服务进程在就绪前预建 15 条 PostgreSQL 连接，并执行一次评审任务查询。单 worker 预建 15 条，单副本 N 个 worker 预建 15 × N 条，R 个同配置副本合计 15 × N × R 条。部署前从 PostgreSQL 允许的连接数中扣除系统保留连接、其他应用和运维所需余量，再核对是否足以容纳所有 worker 及新旧副本滚动更新时的并存连接。分别记录服务启动、首轮并发和稳定轮次耗时。
 
 ### 校内备份恢复演练
 
