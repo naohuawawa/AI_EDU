@@ -83,7 +83,16 @@ docker compose --env-file apps/evaluation/.env.campus -f apps/evaluation/compose
 
 校内模式绑定服务器 `127.0.0.1:8918`。模块启动后，在服务器上确认 `curl -fsS http://127.0.0.1:8918/api/evaluation/ready` 返回 `{"ready":true}`。按 [网关约定](GATEWAY.md) 配置转发和请求头注入。校内项目和授权由平台侧准备。先在测试账号中核对管理员「统计与审计 → 核对试用条件」，再逐项记录 [校内验收用例](../../docs/ai-edu-03/output/release/campus-acceptance.csv)。
 
-默认 `EV_PREWARM_REVIEW_POOL=0`。校内测试配置启用该项后，每个运行评价模块的服务进程在就绪前预建 15 条 PostgreSQL 连接，并执行一次评审任务查询。单 worker 预建 15 条，单副本 N 个 worker 预建 15 × N 条，R 个同配置副本合计 15 × N × R 条。部署前从 PostgreSQL 允许的连接数中扣除系统保留连接、其他应用和运维所需余量，再核对是否足以容纳所有 worker 及新旧副本滚动更新时的并存连接。分别记录服务启动、首轮并发和稳定轮次耗时。
+默认 `EV_PREWARM_REVIEW_POOL=0`。启用后，每个运行评价模块的 worker 在就绪前预建 15 条 PostgreSQL 连接，并执行一次评审任务查询。下表按所有列入预算的 worker 均启用预热计算。
+
+| 部署方式 | 预建连接数 | 算例 |
+| --- | ---: | --- |
+| 单副本、单 worker | 15 | 1 × 1 × 15 = 15 |
+| 单副本、N 个 worker | 15 × N | 4 个 worker 共 60 条 |
+| R 个副本，每副本 N 个 worker | 15 × N × R | 3 个副本、每副本 4 个 worker，共 180 条 |
+| 滚动更新，新旧副本同时运行 | 15 ×（旧 worker 总数 + 新 worker 总数） | 3 个旧副本与 1 个新副本同时运行，每副本 4 个 worker，共 240 条 |
+
+以发布策略允许的峰值并存数核算滚动更新。部署前从 PostgreSQL 允许的连接数中扣除系统保留连接、其他应用及运维所需余量，再与评价模块的连接预算比较。分别记录服务启动、首轮并发和稳定轮次耗时。
 
 ### 校内备份恢复演练
 
