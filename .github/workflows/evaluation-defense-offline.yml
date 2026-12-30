@@ -1,0 +1,50 @@
+name: Evaluation defense offline images
+on:
+  push:
+    branches: [validation/defense-offline-20261230]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and export the three deployment images
+        run: bash apps/evaluation/tests/build_defense_offline.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: aiedu-evaluation-defense-linux-amd64
+          path: ${{ runner.temp }}/evaluation-defense-package/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: aiedu-evaluation-defense-linux-amd64
+          path: ${{ runner.temp }}/evaluation-defense-package/
+      - name: Import and start with no external network route
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/evaluation-defense-verification"
+          bash apps/evaluation/tests/verify_defense_offline.sh \
+            "$RUNNER_TEMP/evaluation-defense-package" \
+            2>&1 | tee "$RUNNER_TEMP/evaluation-defense-verification/offline-verification.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: aiedu-evaluation-offline-verification
+          path: ${{ runner.temp }}/evaluation-defense-verification/
+          if-no-files-found: error
+          retention-days: 14
