@@ -20,22 +20,35 @@ docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.y
 
 ### 离线演示镜像
 
-在答辩或无外网部署前，在可联网且与目标主机架构一致的 Docker 主机上，使用交付版本的同一份 Compose 文件提前拉取 PostgreSQL 镜像并构建评价模块、MinIO 镜像。以下命令使用 Compose 文件默认项目名 `aiedu-evaluation-demo`，源端和目标端保持一致。
+2026 年 12 月 30 日验证了 Linux amd64 答辩镜像包。构建使用项目源码提交 `5d8bcec28fc3c85007e657595e49748c21cb7159`。验证工作流和脚本位于独立分支 `validation/defense-offline-20261230`，提交 `2794dc33c5193fb02fb90e1f27def8abbfc792ee`。在另一台 Ubuntu 24.04.5 运行器上，对空镜像库进行导入，所在网络命名空间没有 IPv4 或 IPv6 默认路由。三个服务启动，评价就绪接口返回 `{"ready":true}`，工作台返回 HTTP 200。实际答辩机仍需单独验证。[构建及离线验证运行](https://github.com/naohuawawa/AI_EDU/actions/runs/52664603699) · [验证脚本与提交](https://github.com/naohuawawa/AI_EDU/commit/2794dc33c5193fb02fb90e1f27def8abbfc792ee)
+
+#### 在联网主机重新构建
+
+使用与答辩主机架构一致的 Docker 环境，在仓库根目录拉取 PostgreSQL 镜像并构建评价模块与 MinIO。保持 Compose 项目名为 `aiedu-evaluation-demo`，使导出的镜像名与离线配置一致。
 
 ```bash
 docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml pull postgres
 docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml build evaluation objects
-docker image save -o evaluation-demo-images.tar postgres:16-alpine aiedu-evaluation-demo-evaluation aiedu-evaluation-demo-objects
+docker image save postgres:16-alpine aiedu-evaluation-demo-evaluation aiedu-evaluation-demo-objects \
+  | gzip -1 > evaluation-demo-images.tar.gz
 ```
 
-将镜像包和同版本仓库交付到离线主机，在目标主机本地配置演示密码。导入镜像后禁止重新构建和联网拉取，确认三个服务启动后检查评价模块是否就绪。
+已验证的 ZIP 工件包括 `evaluation-demo-images.tar.gz`、可直接运行的 `compose.yaml`、`README.md` 和 `SHA256SUMS.txt`。自行导出时可一并携带同版本仓库，使用其 `apps/evaluation/compose.yaml` 与上文的 `--env-file` 用法。若使用运行记录中的 ZIP，先在联网环境下载并保存本地副本。
+
+#### 在答辩主机导入并检查
+
+解压 ZIP，进入含 `compose.yaml` 的目录。核对 Docker Engine 已启动、架构为 Linux amd64、当前账号能连接 Docker，且回环端口 8916 可用。新建 `.env`，为 `EV_DB_PASSWORD` 和 `EV_OBJECT_PASSWORD` 设置两个不同的随机长字母数字串。
 
 ```bash
-docker image load -i evaluation-demo-images.tar
-docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml up -d --no-build --pull never
-docker compose --env-file apps/evaluation/.env.demo -f apps/evaluation/compose.yaml ps
+sha256sum -c SHA256SUMS.txt
+time docker image load -i evaluation-demo-images.tar.gz
+time docker compose up -d --no-build --pull never --wait --wait-timeout 180
+docker compose ps
 curl -fsS http://127.0.0.1:8916/api/evaluation/ready
+curl -fsS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8916/evaluation/
 ```
+
+分别记录镜像导入、服务启动与就绪检查的耗时，并记录 Docker 权限、容器模式和端口占用问题。就绪检查返回 `{"ready":true}`，工作台应返回 HTTP 200。Windows 可用 PowerShell 的 `Get-FileHash` 校验 ZIP 内文件，用 `Measure-Command` 记录导入和启动耗时，浏览器访问工作台核对页面。演示结束可执行 `docker compose down`，演示数据卷会保留。校内统一登录、真实成绩回传、CA-11 性能及正式备份恢复仍按校内验收表逐项复测。
 
 ## 校内测试部署
 
